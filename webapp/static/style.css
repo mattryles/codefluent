@@ -1168,6 +1168,9 @@ tr.expanded {
 @media (max-width: 768px) {
   .pattern-layout { flex-direction: column; }
   .tabs { overflow-x: auto; }
+  .tab { flex-shrink: 0; white-space: nowrap; }
+  .plan-badge { white-space: nowrap; }
+  .scoring-controls { flex-wrap: wrap; }
   .optimizer-comparison { grid-template-columns: 1fr; }
   .optimizer-arrow { display: none; }
   .conversation-table-wrapper { overflow-x: auto; }
