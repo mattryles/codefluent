@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import main
-from tests.conftest import make_anthropic_response, _mock_project_encoded
+from tests.conftest import _mock_project_encoded
 
 
 VALID_API_RESPONSE = {
@@ -44,8 +44,8 @@ class TestPostGenerateHookConfig:
         resp = client.post("/api/generate-hook-config", json={"statement": "x" * 2001})
         assert resp.status_code == 422
 
-    def test_returns_hook_config(self, client, mock_anthropic):
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+    def test_returns_hook_config(self, client, mock_claude):
+        mock_claude.return_value = (
             json.dumps(VALID_API_RESPONSE)
         )
 
@@ -62,8 +62,8 @@ class TestPostGenerateHookConfig:
         assert isinstance(data["hookConfig"], dict)
         assert "hooks" in data["hookConfig"]
 
-    def test_returns_cached_result_on_second_call(self, client, mock_anthropic):
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+    def test_returns_cached_result_on_second_call(self, client, mock_claude):
+        mock_claude.return_value = (
             json.dumps(VALID_API_RESPONSE)
         )
 
@@ -82,10 +82,10 @@ class TestPostGenerateHookConfig:
         assert resp2.status_code == 200
         assert resp2.json() == resp1.json()
         # API should only have been called once
-        assert mock_anthropic.messages.create.call_count == 1
+        assert mock_claude.call_count == 1
 
-    def test_different_statements_get_different_cache_keys(self, client, mock_anthropic):
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+    def test_different_statements_get_different_cache_keys(self, client, mock_claude):
+        mock_claude.return_value = (
             json.dumps(VALID_API_RESPONSE)
         )
 
@@ -97,7 +97,7 @@ class TestPostGenerateHookConfig:
             "/api/generate-hook-config",
             json={"statement": "Always run tests"},
         )
-        assert mock_anthropic.messages.create.call_count == 2
+        assert mock_claude.call_count == 2
 
     def test_rate_limiter_applies(self, client):
         for _ in range(main.RATE_LIMIT):
@@ -109,8 +109,8 @@ class TestPostGenerateHookConfig:
         )
         assert resp.status_code == 429
 
-    def test_handles_malformed_api_response(self, client, mock_anthropic):
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+    def test_handles_malformed_api_response(self, client, mock_claude):
+        mock_claude.return_value = (
             "not valid json at all"
         )
 
@@ -120,12 +120,12 @@ class TestPostGenerateHookConfig:
         )
         assert resp.status_code == 500
 
-    def test_handles_missing_hookConfig_in_response(self, client, mock_anthropic):
+    def test_handles_missing_hookConfig_in_response(self, client, mock_claude):
         incomplete_response = {
             "explanation": "Some explanation",
             "applyInstructions": "Some instructions",
         }
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+        mock_claude.return_value = (
             json.dumps(incomplete_response)
         )
 
@@ -135,12 +135,12 @@ class TestPostGenerateHookConfig:
         )
         assert resp.status_code == 500
 
-    def test_handles_missing_explanation_in_response(self, client, mock_anthropic):
+    def test_handles_missing_explanation_in_response(self, client, mock_claude):
         incomplete_response = {
             "hookConfig": {"hooks": {}},
             "applyInstructions": "Some instructions",
         }
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+        mock_claude.return_value = (
             json.dumps(incomplete_response)
         )
 
@@ -150,12 +150,12 @@ class TestPostGenerateHookConfig:
         )
         assert resp.status_code == 500
 
-    def test_handles_missing_applyInstructions_in_response(self, client, mock_anthropic):
+    def test_handles_missing_applyInstructions_in_response(self, client, mock_claude):
         incomplete_response = {
             "hookConfig": {"hooks": {}},
             "explanation": "Some explanation",
         }
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+        mock_claude.return_value = (
             json.dumps(incomplete_response)
         )
 
@@ -165,8 +165,8 @@ class TestPostGenerateHookConfig:
         )
         assert resp.status_code == 500
 
-    def test_default_hook_event_is_pretooluse(self, client, mock_anthropic):
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+    def test_default_hook_event_is_pretooluse(self, client, mock_claude):
+        mock_claude.return_value = (
             json.dumps(VALID_API_RESPONSE)
         )
 
@@ -176,12 +176,12 @@ class TestPostGenerateHookConfig:
         )
         assert resp.status_code == 200
         # Verify the prompt contained PreToolUse
-        call_args = mock_anthropic.messages.create.call_args
-        sent_content = call_args[1]["messages"][0]["content"]
+        call_args = mock_claude.call_args
+        sent_content = call_args[0][0]
         assert "PreToolUse" in sent_content
 
-    def test_custom_hook_event_is_used(self, client, mock_anthropic):
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+    def test_custom_hook_event_is_used(self, client, mock_claude):
+        mock_claude.return_value = (
             json.dumps(VALID_API_RESPONSE)
         )
 
@@ -190,13 +190,13 @@ class TestPostGenerateHookConfig:
             json={"statement": "Always lint after editing", "hook_event": "PostToolUse"},
         )
         assert resp.status_code == 200
-        call_args = mock_anthropic.messages.create.call_args
-        sent_content = call_args[1]["messages"][0]["content"]
+        call_args = mock_claude.call_args
+        sent_content = call_args[0][0]
         assert "PostToolUse" in sent_content
 
-    def test_strips_markdown_fences_from_response(self, client, mock_anthropic):
+    def test_strips_markdown_fences_from_response(self, client, mock_claude):
         fenced_response = "```json\n" + json.dumps(VALID_API_RESPONSE) + "\n```"
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+        mock_claude.return_value = (
             fenced_response
         )
 
@@ -208,8 +208,8 @@ class TestPostGenerateHookConfig:
         data = resp.json()
         assert "hookConfig" in data
 
-    def test_uses_optimizer_model(self, client, mock_anthropic):
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+    def test_uses_optimizer_model(self, client, mock_claude):
+        mock_claude.return_value = (
             json.dumps(VALID_API_RESPONSE)
         )
 
@@ -217,11 +217,11 @@ class TestPostGenerateHookConfig:
             "/api/generate-hook-config",
             json={"statement": "Never push directly"},
         )
-        call_args = mock_anthropic.messages.create.call_args
+        call_args = mock_claude.call_args
         assert call_args[1]["model"] == main.get_config("optimizer.model")
 
-    def test_error_messages_are_sanitized(self, client, mock_anthropic):
-        mock_anthropic.messages.create.side_effect = Exception(
+    def test_error_messages_are_sanitized(self, client, mock_claude):
+        mock_claude.side_effect = Exception(
             "Error with key sk-ant-secret-key-12345"
         )
 
@@ -245,7 +245,7 @@ class TestConfigAdvisorCache:
         loaded = main._load_config_advisor_cache()
         assert loaded == data
 
-    def test_cache_invalidated_by_prompt_version_change(self, client, mock_anthropic, monkeypatch):
+    def test_cache_invalidated_by_prompt_version_change(self, client, mock_claude, monkeypatch):
         # Pre-seed cache with old version
         old_cache = {
             main._config_content_hash("test statementPreToolUse"): {
@@ -257,7 +257,7 @@ class TestConfigAdvisorCache:
         }
         main._save_config_advisor_cache(old_cache)
 
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+        mock_claude.return_value = (
             json.dumps(VALID_API_RESPONSE)
         )
 
@@ -267,7 +267,7 @@ class TestConfigAdvisorCache:
         )
         assert resp.status_code == 200
         # Should have called API because version mismatch
-        assert mock_anthropic.messages.create.call_count == 1
+        assert mock_claude.call_count == 1
 
 
 class TestConfigAdvisorPrompt:

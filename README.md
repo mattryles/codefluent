@@ -57,9 +57,9 @@ Terminal launch, shell escaping, subprocess invocation, and session path resolut
 
 ### Prerequisites
 
-- **All platforms:** An [Anthropic API key](https://console.anthropic.com/settings/keys) (sign up at [console.anthropic.com](https://console.anthropic.com/) if you don't have one), [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login` must be run before Quick Wins works), Git
-- **VS Code extension:** VS Code 1.85+
-- **Web app:** Python 3.12+ / `uv`
+- **All platforms:** [`gh` CLI](https://cli.github.com/) authenticated (`gh auth login` must be run before Quick Wins works), Git
+- **VS Code extension:** VS Code 1.85+ and an [Anthropic API key](https://console.anthropic.com/settings/keys) (sign up at [console.anthropic.com](https://console.anthropic.com/) if you don't have one)
+- **Web app:** Python 3.12+ / `uv`, and [Claude Code](https://code.claude.com/docs) signed in (no API key needed)
 
 ### VS Code Extension
 
@@ -95,7 +95,7 @@ Then reload VS Code. The CodeFluent icon appears in the activity bar.
 git clone https://github.com/frederick-douglas-pearce/codefluent.git
 cd codefluent/webapp
 uv sync
-uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 **Windows (PowerShell):**
@@ -104,7 +104,7 @@ uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
 git clone https://github.com/frederick-douglas-pearce/codefluent.git
 cd codefluent\webapp
 uv sync
-uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Then open `http://localhost:8000` in your browser. Usage data is aggregated from your local JSONL sessions on demand via the **Refresh** button in the Usage tab. See [`webapp/README.md`](webapp/README.md) for detailed setup instructions.
@@ -133,9 +133,9 @@ The extension looks for your API key in this order:
 3. VS Code secret storage (persisted after first prompt)
 4. Interactive prompt (stored in VS Code secrets for next time)
 
-The web app reads `ANTHROPIC_API_KEY` from the environment or a `.env` file in the `webapp/` directory.
+The web app needs no key. It uses your Claude Code login: see [`webapp/README.md`](webapp/README.md#claude-access).
 
-**`.env` file format:**
+**Extension `.env` file format:**
 
 ```
 ANTHROPIC_API_KEY=sk-ant-api03-...
@@ -328,7 +328,7 @@ See [`SECURITY.md`](SECURITY.md) for the full policy: leak vector, defense archi
 | Problem | Solution |
 |---------|----------|
 | **No sessions found** | Check that `~/.claude/projects/` contains `.jsonl` session files. Claude Code creates these automatically during use. |
-| **API key not found** | The extension checks: env var → workspace `.env` → VS Code secrets → interactive prompt. Make sure `ANTHROPIC_API_KEY` is set in at least one location. |
+| **API key not found** (extension) | It checks: env var → workspace `.env` → VS Code secrets → interactive prompt. Make sure `ANTHROPIC_API_KEY` is set in at least one location. |
 | **Quick Wins shows no results** | Run `gh auth login` to authenticate the GitHub CLI. Quick Wins requires `gh` to fetch repo context and issues. |
 | **Usage tab is empty** | Make sure you've used Claude Code in the current workspace (or selected project) so `~/.claude/projects/<workspace>/*.jsonl` files exist. The Usage tab is scoped to that project. |
 | **Extension doesn't activate** | Look for the CodeFluent icon in the VS Code activity bar (left sidebar). If missing, try reloading the window (`Ctrl+Shift+P` → "Reload Window"). |
@@ -339,7 +339,7 @@ See [`SECURITY.md`](SECURITY.md) for the full policy: leak vector, defense archi
 - **VS Code extension:** TypeScript / VS Code WebviewViewProvider
 - **Web app:** Python / FastAPI / `uv`
 - **Frontend (both):** Vanilla HTML/CSS/JS + Chart.js (bundled locally)
-- **Scoring:** Anthropic API (`claude-sonnet-4-6`)
+- **Scoring:** `claude-sonnet-4-6`, via the Anthropic API (extension) or Claude Code (web app)
 - **Usage data:** aggregated from local JSONL sessions (`~/.claude/projects/`)
 - **GitHub integration:** `gh` CLI
 - **Testing:** Jest + ts-jest (extension)
@@ -435,7 +435,7 @@ See [`vscode-extension/README.md`](vscode-extension/README.md) for full setup, p
 ```bash
 cd webapp
 uv sync
-uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 See [`webapp/README.md`](webapp/README.md) for configuration, CORS, and Windows notes.

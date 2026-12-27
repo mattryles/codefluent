@@ -3,7 +3,7 @@
 import json
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -12,15 +12,7 @@ WEBAPP_DIR = Path(__file__).resolve().parent.parent
 if str(WEBAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WEBAPP_DIR))
 
-# Patch the Anthropic client before importing main (it instantiates at module level)
-_mock_anthropic_cls = MagicMock()
-_mock_client = MagicMock()
-_mock_anthropic_cls.return_value = _mock_client
-
-with patch.dict("os.environ", {"ANTHROPIC_API_KEY": "sk-test-key"}):
-    with patch("anthropic.Anthropic", _mock_anthropic_cls):
-        import main  # noqa: E402
-
+import main  # noqa: E402
 
 from starlette.testclient import TestClient
 
@@ -39,10 +31,10 @@ def client(tmp_path, monkeypatch):
 
 
 @pytest.fixture()
-def mock_anthropic(monkeypatch):
-    """Patch main.client with a fresh MagicMock and return it."""
+def mock_claude(monkeypatch):
+    """Replace main.ask_claude, so no test reaches the real CLI."""
     mock = MagicMock()
-    monkeypatch.setattr(main, "client", mock)
+    monkeypatch.setattr(main, "ask_claude", mock)
     return mock
 
 
@@ -100,13 +92,3 @@ def mock_sessions_dir(tmp_path):
             f.write(json.dumps(line) + "\n")
 
     return projects_dir
-
-
-def make_anthropic_response(text: str) -> MagicMock:
-    """Create a mock Anthropic API response with the given text content."""
-    response = MagicMock()
-    block = MagicMock()
-    block.type = "text"
-    block.text = text
-    response.content = [block]
-    return response

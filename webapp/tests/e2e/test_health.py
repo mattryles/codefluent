@@ -1,6 +1,6 @@
 """E2E item 10: /health returns status, version, and dependency checks.
 
-Direct HTTP — the fixture seeds `ANTHROPIC_API_KEY`, so status is "ok".
+Direct HTTP — the fixture installs a stand-in `claude`, so status is "ok".
 """
 
 from __future__ import annotations
@@ -30,6 +30,6 @@ def test_health_reports_dependency_checks(e2e_server):
 
     checks = body.get("checks")
     assert isinstance(checks, dict)
-    assert checks["anthropic_api_key"] == "configured"
+    assert checks["claude_cli"] == "found"
     # data_directory is host-dependent — assert only that a known state is reported.
     assert checks["data_directory"] in ("accessible", "not_found")

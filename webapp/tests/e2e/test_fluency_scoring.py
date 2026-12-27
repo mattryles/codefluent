@@ -1,6 +1,6 @@
-"""E2E item 4: Fluency scoring renders gracefully under a fake API key.
+"""E2E item 4: Fluency scoring renders gracefully when Claude Code fails.
 
-Happy-path scoring needs a real Anthropic key; here we assert the error
+Happy-path scoring needs a real Claude login; here we assert the error
 path degrades cleanly — button re-enables, results panel is non-empty.
 """
 

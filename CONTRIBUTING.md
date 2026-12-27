@@ -11,7 +11,8 @@ CodeFluent ships **two production interfaces** — a VS Code extension and a Fas
 - **Python 3.12+ / [uv](https://docs.astral.sh/uv/)** — for the web app
 - **[`gh` CLI](https://cli.github.com/)** — authenticated (`gh auth login`) for Quick Wins features
 - **Git** — version control
-- **[Anthropic API key](https://console.anthropic.com/settings/keys)** — required for fluency scoring
+- **[Anthropic API key](https://console.anthropic.com/settings/keys)** — for the extension and `shared/eval`
+- **[Claude Code](https://code.claude.com/docs)**, installed and signed in — for the web app
 
 ## Dev Setup
 
@@ -31,7 +32,7 @@ To debug, open `vscode-extension/` in VS Code and press **F5** to launch the Ext
 ```bash
 cd codefluent/webapp
 uv sync
-uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Then open `http://localhost:8000`. See [`webapp/README.md`](webapp/README.md) for configuration and Windows notes.

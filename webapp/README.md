@@ -11,7 +11,7 @@ See the [main README](../README.md) for the full project overview. This document
 ### Prerequisites
 
 - **Python 3.12+** with **[uv](https://docs.astral.sh/uv/)** (Python package manager)
-- **[Anthropic API key](https://console.anthropic.com/settings/keys)** — required for fluency scoring
+- **[Claude Code](https://code.claude.com/docs)**, installed and signed in — used for scoring, so no API key is needed
 - **[`gh` CLI](https://cli.github.com/)** authenticated (`gh auth login`) — required for Quick Wins
 - **Git** — version control
 
@@ -24,7 +24,7 @@ See the [main README](../README.md) for the full project overview. This document
    ```bash
    cd codefluent/webapp
    uv sync
-   uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+   uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
    ```
 
    **Windows (PowerShell):**
@@ -32,16 +32,12 @@ See the [main README](../README.md) for the full project overview. This document
    ```powershell
    cd codefluent\webapp
    uv sync
-   uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+   uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
    ```
 
 2. **Open [http://localhost:8000](http://localhost:8000)** in your browser.
 
-3. **Set your API key** — either via environment variable or a `.env` file in `webapp/`:
-
-   ```
-   ANTHROPIC_API_KEY=sk-ant-api03-...
-   ```
+3. **Check Claude Code is signed in:** `claude auth status`. If it isn't, run `claude auth login`.
 
 Usage data and session prompts are fetched on demand — no manual export steps needed. Click the **Refresh** button in the Usage tab to pull the latest data.
 
@@ -106,20 +102,20 @@ Usage data is aggregated directly from local JSONL sessions when the user clicks
 
 ### Health Endpoint
 
-The webapp exposes `GET /health` returning server status, version, and dependency checks (API key configured, data directory accessible). This has no equivalent in the extension, which runs inside VS Code and is always accessible.
+The webapp exposes `GET /health` returning server status, version, and dependency checks (Claude Code found, data directory accessible). This has no equivalent in the extension, which runs inside VS Code and is always accessible.
 
 ## How It Works
 
 1. **Parse** — JSONL session files from `~/.claude/projects/` are parsed to extract user prompts, assistant responses, and token usage metadata. System commands (`/clear`, `/compact`, etc.) are filtered out; custom commands and skills are tracked separately.
 2. **Assemble conversations** — All messages per project are pooled, sorted by timestamp, and split into conversations at inactivity gaps between user prompts (configurable via `conversation.inactivityGapMinutes`, default: 60 minutes). `/clear` commands force a conversation boundary. Each conversation is classified by task type (feature, bug fix, refactor, etc.) via heuristic analysis of branch names and prompt keywords.
-3. **Score** — User prompts (up to 20 per conversation, max 2000 chars each) are sent to the scoring model (`scoring.model`, default: `claude-sonnet-4-6`) with `temperature: 0` for deterministic fluency scoring against Anthropic's 11 behaviors and 6 coding interaction patterns
+3. **Score** — User prompts (up to 20 per conversation, max 2000 chars each) are sent through Claude Code to the scoring model (`scoring.model`, default: `claude-sonnet-4-6`) for fluency scoring against Anthropic's 11 behaviors and 6 coding interaction patterns
 4. **Config scoring** — If a `CLAUDE.md` exists, it's scored against 3 config-eligible meta-interaction behaviors. Results are merged via `effective = conversation OR config`
 5. **Config maturity** — The `.claude/` directory is scanned for hooks, rules, commands, skills, MCP servers, custom subagents, CLAUDE.md, and permissions. Enforcement gaps are detected by cross-referencing CLAUDE.md enforcement language against hook configuration.
 6. **Agent metrics** — Tool diversity, plan mode adoption, cache hit rate, and thinking utilization are computed from parsed session metadata and aggregated weekly for trend analysis.
 7. **Cache** — Scores are cached locally (by conversation ID, content hash, and prompt version) to avoid re-scoring unchanged conversations
 8. **Usage analytics** — daily/monthly token totals are aggregated from parsed JSONL conversations and scoped to the selected project; per-conversation efficiency metrics (cost/prompt, cache hit rates, output/input ratios) come from the same data source. Costs are computed via `shared/pricing.json` model rates.
 
-Everything runs locally. No data leaves your machine except the API calls to Anthropic for scoring.
+Everything runs locally. No data leaves your machine except the prompts Claude Code sends to Anthropic for scoring.
 
 ## Configuration
 
@@ -154,14 +150,19 @@ Example `webapp/config.json`:
 The server runs on port 8000 by default. Change it with the `PORT` environment variable:
 
 ```bash
-PORT=3000 uv run uvicorn main:app --reload --host 0.0.0.0 --port 3000
+PORT=3000 uv run uvicorn main:app --reload --host 127.0.0.1 --port 3000
 ```
 
-### API Key
+### Claude Access
 
-Set `ANTHROPIC_API_KEY` via environment variable or a `.env` file in the `webapp/` directory. Unlike the extension, the webapp does not support interactive prompting for the key — it must be configured before starting the server, and there is no OS-keychain (SecretStorage) equivalent. The webapp is a single-process server with no per-user secret backend.
+The webapp has no API key setting. `claude_cli.py` runs your installed `claude` for each request, so usage counts against the account Claude Code is signed in to.
 
-**Rotation:** update the environment variable (or edit `webapp/.env`) and restart the uvicorn process. Reloading the browser is not enough — the API client is initialized at server startup. Environment variables set in a shell rc file will only take effect for `uvicorn` processes launched from a shell that has sourced the updated file.
+- `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed from each call, so a key left in your environment is never billed.
+- Calls get no tools, ignore your hooks, skills and `CLAUDE.md`, and are not saved as sessions.
+- Claude Code has no temperature setting, so scores can vary slightly between runs. Cached scores don't change.
+- The `*.maxTokens` settings only apply to the VS Code extension.
+
+Set `CODEFLUENT_CLAUDE_PATH` if `claude` is not on the server's `PATH`.
 
 ### CORS
 
@@ -181,6 +182,7 @@ uv run pytest tests/test_eval.py -m live  # Run live API eval tests (~$0.02)
 | Suite | Tests | What it covers |
 |-------|-------|----------------|
 | `test_api.py` | 65 | Health endpoint, conversations, scores, scoring, optimizer, quickwins, usage, conversation analytics, config maturity |
+| `test_claude_cli.py` | 12 | Claude Code calls: isolation, login instead of API keys, errors, timeouts |
 | `test_helpers.py` | 75 | Path decoding, repo detection, validators, `compute_aggregate`, cost estimation, error classification |
 | `test_security.py` | 38 | Rate limiting, CORS, error leakage, path traversal, security headers, XSS source-level verification |
 | `test_extract_prompts.py` | 74 | JSONL parsing, content extraction, session filtering, command extraction, metadata |
@@ -193,7 +195,7 @@ uv run pytest tests/test_eval.py -m live  # Run live API eval tests (~$0.02)
 | `test_anti_patterns.py` | 37 | Structured output anti-pattern detection, false positive avoidance |
 | `test_config_scanner.py` | 54 | .claude/ directory scanning, frontmatter parsing, MCP detection, endpoint tests |
 
-Live API tests (`@pytest.mark.live`) are excluded by default and require `ANTHROPIC_API_KEY`. Run with `-m live` to include them.
+Live API tests (`@pytest.mark.live`) cover `shared/eval`, are excluded by default and require `ANTHROPIC_API_KEY`. Run with `-m live` to include them.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the full PR checklist and test requirements.
 
@@ -203,7 +205,7 @@ The webapp has security concerns that don't apply to the VS Code extension (whic
 
 ### Rate Limiting
 
-Scoring and optimizer endpoints are rate-limited to **10 requests per minute** (in-memory sliding window). Returns HTTP 429 when exceeded. This prevents accidental API cost spikes from rapid repeated requests.
+Scoring and optimizer endpoints are rate-limited to **10 requests per minute** (in-memory sliding window). Returns HTTP 429 when exceeded. This prevents accidental usage spikes from rapid repeated requests.
 
 ### CORS
 
@@ -248,15 +250,16 @@ See [`docs/SESSION_DATA.md`](../docs/SESSION_DATA.md) for details on data availa
 | Problem | Solution |
 |---------|----------|
 | **No sessions found** | Check that `~/.claude/projects/` contains `.jsonl` session files. Claude Code creates these automatically during use. |
-| **API key not found** | Set `ANTHROPIC_API_KEY` via environment variable or `.env` file in `webapp/` |
+| **Claude Code was not found** | Install Claude Code, or set `CODEFLUENT_CLAUDE_PATH` to the full path of `claude` |
+| **Scoring says you are not logged in** | Run `claude auth login` |
 | **Usage tab is empty** | Pick a project in the dropdown and click Refresh. Make sure you've used Claude Code in that project so `~/.claude/projects/<project>/*.jsonl` exists. |
 | **Quick Wins shows no results** | Run `gh auth login` to authenticate the GitHub CLI |
-| **Health endpoint shows degraded** | Check that `ANTHROPIC_API_KEY` is set and the `data/` directory is writable |
+| **Health endpoint shows degraded** | Claude Code was not found (see above) |
 
 ## Development
 
 ```bash
-uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 The `--reload` flag enables auto-reload on file changes. Edit files in `static/` for the frontend or `main.py` for the backend.
@@ -266,7 +269,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for code conventions, branching strate
 ## Windows Notes
 
 - Use `\` instead of `/` in paths
-- Use `$env:ANTHROPIC_API_KEY = "sk-ant-api03-..."` to set environment variables in PowerShell
+- Use `$env:CODEFLUENT_CLAUDE_PATH = "C:\path\to\claude.exe"` to set environment variables in PowerShell
 - Session files are at `C:\Users\<username>\.claude\projects\`
 
 ## License
