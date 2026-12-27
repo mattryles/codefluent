@@ -792,6 +792,8 @@ async def score_conversations_endpoint(request: ScoreRequest):
     conversation_ids = request.resolved_ids
     force = request.force_rescore
 
+    # Before any scoring, so a missing folder can't throw away finished work
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     scores_path = DATA_DIR / "scores.json"
     cached = {}
     if scores_path.exists():

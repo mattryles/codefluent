@@ -273,6 +273,28 @@ class TestPostScore:
         assert data["scores"][conversation_id]["overall_score"] == 55
         assert "aggregate" in data
 
+    def test_saves_scores_when_data_folder_is_missing(
+        self, client, mock_claude, mock_sessions_dir, tmp_path, monkeypatch
+    ):
+        """A fresh clone has no data folder, so the first run must create it."""
+        data_dir = tmp_path / "not-created-yet"
+        monkeypatch.setattr(main, "DATA_DIR", data_dir)
+        monkeypatch.setattr(
+            main, "_resolve_data_dir", lambda data_path=None: mock_sessions_dir
+        )
+        conversation_id = client.get("/api/conversations").json()["conversations"][0]["id"]
+        mock_claude.return_value = json.dumps({
+            "fluency_behaviors": {b: True for b in main.BEHAVIORS},
+            "overall_score": 55,
+            "coding_pattern": "conceptual_inquiry",
+            "one_line_summary": "Decent session",
+        })
+
+        resp = client.post("/api/score", json={"conversation_ids": [conversation_id]})
+
+        assert resp.status_code == 200
+        assert conversation_id in json.loads((data_dir / "scores.json").read_text())
+
     def test_uses_cached_scores(self, client, tmp_path, monkeypatch, mock_claude):
         data_dir = tmp_path / "data"
         data_dir.mkdir(exist_ok=True)
