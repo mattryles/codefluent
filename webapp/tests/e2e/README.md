@@ -72,12 +72,11 @@ Empty-state rendering is itself a regression target — a graceful empty-state
 for `/api/config-maturity` and `/api/usage` is valuable coverage in its own
 right.
 
-## Mocking the Anthropic API
+## Mocking Claude
 
-**Strategy: error-path testing only.** Tests that trigger API calls
-(items 4, 7, 8) run with a fake key (`sk-test-e2e-fake-key`) set by the
-server fixture. The Anthropic client constructor doesn't validate the key,
-but the API call fails. Tests assert the UI shows an error state (e.g., the
+**Strategy: error-path testing only.** Tests that trigger Claude calls
+(items 4, 7, 8) run with `CODEFLUENT_CLAUDE_PATH` pointing at a stand-in that
+always fails, set by the server fixture. No call uses your own Claude login. Tests assert the UI shows an error state (e.g., the
 results card displays a user-friendly message rather than crashing).
 
 Happy-path mocking (server-side stub or HTTP mock server) is deferred to a

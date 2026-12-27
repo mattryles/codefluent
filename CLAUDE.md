@@ -97,7 +97,7 @@ code --install-extension codefluent-1.2.1.vsix    # x-release-please-version
 cd webapp
 uv sync
 uv run python extract_prompts.py
-uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn main:app --reload --host 127.0.0.1 --port 8000
 
 # --- Eval Runner ---
 
@@ -139,7 +139,9 @@ The webview (browser context) communicates with the extension host (Node context
 | `copyToClipboard` | webview -> ext | Copies text via `vscode.env.clipboard` |
 | `runInTerminal` | webview -> ext | Opens terminal, runs `claude "<prompt>"` |
 
-### API Key Resolution Order
+### API Key Resolution Order (extension only)
+The webapp has no API key. `webapp/claude_cli.py` is its only route to a model: it runs the installed `claude` with its own login.
+
 1. `ANTHROPIC_API_KEY` environment variable
 2. `.env` file in workspace folder(s)
 3. VS Code SecretStorage (`codefluent.anthropicApiKey`)
@@ -213,7 +215,7 @@ chore: bump @anthropic-ai/sdk to 0.52.0
 4. Release Please creates the git tag → triggers `release.yml` → builds VSIX → publishes to Marketplace
 
 ### CI Workflows
-- **`ci.yml`** — Runs on every PR: `npm test` (1026 tests) + `vsce package` (catches `engines.vscode` / `@types/vscode` mismatches and `.vscodeignore` misconfig pre-merge) in `vscode-extension/`, `uv lock --check` + `pytest` (859 tests) in `webapp/` — `uv lock --check` fails the PR if `webapp/uv.lock` has drifted from `pyproject.toml`
+- **`ci.yml`** — Runs on every PR: `npm test` (1026 tests) + `vsce package` (catches `engines.vscode` / `@types/vscode` mismatches and `.vscodeignore` misconfig pre-merge) in `vscode-extension/`, `uv lock --check` + `pytest` (871 tests) in `webapp/` — `uv lock --check` fails the PR if `webapp/uv.lock` has drifted from `pyproject.toml`
 - **`eval.yml`** — Runs on PRs touching `shared/prompts/**`, `shared/defaults.json`, or `shared/eval/scorer.py`: scores golden set (79 CI entries / 84 total) via Anthropic API, validates schema + agreement (~$0.30/run). Skipped for Dependabot.
 - **`security-review.yml`** — Claude-powered security review via `anthropics/claude-code-security-review`. Triggered by `needs-security-review` label on PR (not on every push, to control API costs). Skipped on docs-only PRs and Dependabot. Scans webview (`media/app.js`), webapp (`webapp/`), and project Claude config (`.claude/hooks/`, `.claude/settings.json`, `.claude/agents/`).
 - **`claude-review.yml`** — AI code review via `claude-code-action@v1`. Triggered by `needs-review` label on PR (not on every push, to control API costs). Also responds to `@claude` mentions in PR comments.
@@ -453,7 +455,7 @@ Fixed brand colors (semantic meaning, don't change with theme):
 ## Testing
 ```bash
 cd vscode-extension && npm test    # Jest: 1026 tests across unit/ + integration/
-cd webapp && uv run pytest tests/  # pytest: 859 tests across unit suites + tests/e2e/
+cd webapp && uv run pytest tests/  # pytest: 871 tests across unit suites + tests/e2e/
 ```
 
 Test files mirror their source modules (e.g., `parser.ts` ↔ `test/unit/parser.test.ts`, `conversations.py` ↔ `tests/test_conversations.py`). Coverage spans parsing, conversation assembly, scoring, analytics, caching, security (XSS, path traversal, error redaction), config, prompts, and platform helpers. List the test directories directly for the current inventory — don't maintain a duplicate index here.

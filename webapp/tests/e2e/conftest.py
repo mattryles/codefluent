@@ -26,7 +26,8 @@ from pathlib import Path
 import pytest
 import requests
 
-E2E_API_KEY = "sk-test-e2e-fake-key"  # noqa: S105 — fake key, never used for a real call
+# Stands in for `claude`, so e2e runs never spend the developer's own usage
+FAILING_CLAUDE = "#!/bin/sh\necho 'e2e stand-in: no real calls' >&2\nexit 1\n"
 HEALTH_TIMEOUT_SECONDS = 15
 HEALTH_POLL_INTERVAL = 0.2
 TERMINATE_TIMEOUT_SECONDS = 5
@@ -114,10 +115,14 @@ def e2e_server(tmp_path_factory) -> ServerInfo:
     stderr_log = tmp_path_factory.mktemp("e2e-logs") / "uvicorn.stderr"
     stderr_fp = stderr_log.open("wb")
 
+    claude_path = tmp_path_factory.mktemp("e2e-bin") / "claude"
+    claude_path.write_text(FAILING_CLAUDE)
+    claude_path.chmod(0o755)
+
     env = {
         **os.environ,
         "CLAUDE_DATA_DIR": str(data_dir),
-        "ANTHROPIC_API_KEY": E2E_API_KEY,
+        "CODEFLUENT_CLAUDE_PATH": str(claude_path),
     }
 
     webapp_dir = Path(__file__).resolve().parent.parent.parent  # tests/e2e -> tests -> webapp
@@ -155,7 +160,7 @@ def e2e_server(tmp_path_factory) -> ServerInfo:
             try:
                 r = requests.get(f"{base_url}/health", timeout=1)
                 if r.status_code in (200, 503):
-                    # 503 is "degraded" (e.g., missing API key) — server is up regardless
+                    # 503 is "degraded" (e.g., Claude Code missing) — server is up regardless
                     break
             except requests.RequestException as e:
                 last_error = e

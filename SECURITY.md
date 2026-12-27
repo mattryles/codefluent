@@ -42,7 +42,7 @@ Both copies are plaintext and permanent. `.gitignore` prevents the file from bei
 
 This is not a Claude Code bug. Session persistence is a product feature — you want Claude to remember what it saw. The problem is only that credentials are in the set of things Claude sometimes sees.
 
-This matters doubly for CodeFluent: the webapp reads its Anthropic API key from `webapp/.env` (or an environment variable), and the VS Code extension accepts a key via `.env` in the workspace root. If a Claude Code session ever reads either file, the key ends up in `~/.claude/projects/` — the same directory CodeFluent itself parses.
+This matters doubly for CodeFluent: the VS Code extension accepts an Anthropic API key via `.env` in the workspace root. (The webapp needs no key: it uses your Claude Code login.) If a Claude Code session ever reads that file, the key ends up in `~/.claude/projects/` — the same directory CodeFluent itself parses.
 
 ## Defense-in-depth architecture
 
@@ -98,7 +98,7 @@ The VS Code extension's API-key resolution order is: `ANTHROPIC_API_KEY` env var
 
 ### Scope your API key to CodeFluent alone
 
-CodeFluent needs an Anthropic API key only for fluency scoring, prompt optimization, and configuration-advisor generation. Create a dedicated key in the [Anthropic console](https://console.anthropic.com/settings/keys) and set a monthly spend cap on it — that way, any future leak or unexpected usage has a bounded blast radius.
+The VS Code extension needs an Anthropic API key only for fluency scoring, prompt optimization, and configuration-advisor generation. Create a dedicated key in the [Anthropic console](https://console.anthropic.com/settings/keys) and set a monthly spend cap on it — that way, any future leak or unexpected usage has a bounded blast radius.
 
 ### Never paste raw secrets into Claude prompts
 

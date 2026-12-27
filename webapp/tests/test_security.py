@@ -12,7 +12,6 @@ from starlette.testclient import TestClient
 
 import main
 from main import _decode_project_path
-from tests.conftest import make_anthropic_response
 
 
 class TestRateLimiter:
@@ -64,14 +63,14 @@ class TestCORS:
 
 
 class TestErrorLeakage:
-    def test_score_error_does_not_leak_api_key(self, client, mock_anthropic, mock_sessions_dir, monkeypatch):
+    def test_score_error_does_not_leak_api_key(self, client, mock_claude, mock_sessions_dir, monkeypatch):
         session_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
         monkeypatch.setattr(
             main, "_resolve_data_dir", lambda data_path=None: mock_sessions_dir
         )
 
         # Simulate an API error that contains an API key
-        mock_anthropic.messages.create.side_effect = Exception(
+        mock_claude.side_effect = Exception(
             "Error with key sk-ant-api-ABCDEFG"
         )
 
@@ -92,10 +91,10 @@ class TestErrorLeakage:
         # Should not leak system paths or internal info beyond the error
         assert "home" not in detail.lower() or "must be" in detail.lower()
 
-    def test_quickwins_error_does_not_leak_internals(self, client, mock_anthropic):
+    def test_quickwins_error_does_not_leak_internals(self, client, mock_claude):
         with patch("main.subprocess") as mock_sub:
             mock_sub.run.side_effect = Exception("Command failed: gh")
-            mock_anthropic.messages.create.side_effect = Exception("API error")
+            mock_claude.side_effect = Exception("API error")
 
             resp = client.get("/api/quickwins")
             assert resp.status_code == 200
@@ -105,14 +104,14 @@ class TestErrorLeakage:
             if "error" in data:
                 assert "sk-ant" not in data["error"]
 
-    def test_optimize_error_handled(self, mock_anthropic, monkeypatch, tmp_path):
+    def test_optimize_error_handled(self, mock_claude, monkeypatch, tmp_path):
         data_dir = tmp_path / "data"
         data_dir.mkdir()
         monkeypatch.setattr(main, "DATA_DIR", data_dir)
         main._score_timestamps.clear()
         monkeypatch.setattr(main, "_get_or_score_config_behaviors", lambda p: {})
 
-        mock_anthropic.messages.create.side_effect = Exception("API unavailable")
+        mock_claude.side_effect = Exception("API unavailable")
 
         # Use raise_server_exceptions=False to get 500 response instead of exception
         with TestClient(main.app, raise_server_exceptions=False) as tc:

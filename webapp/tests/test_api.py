@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import main
-from tests.conftest import make_anthropic_response, _mock_project_encoded
+from tests.conftest import _mock_project_encoded
 
 
 class TestHealth:
@@ -20,16 +20,17 @@ class TestHealth:
         assert "checks" in data
         assert data["status"] in ("ok", "degraded")
 
-    def test_reports_api_key_status(self, client, monkeypatch):
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-key")
+    def test_reports_claude_found(self, client, monkeypatch):
+        monkeypatch.setattr(main, "find_claude", lambda: "/usr/local/bin/claude")
         resp = client.get("/health")
-        assert resp.json()["checks"]["anthropic_api_key"] == "configured"
+        assert resp.json()["checks"]["claude_cli"] == "found"
+        assert resp.json()["status"] == "ok"
 
-    def test_reports_missing_api_key(self, client, monkeypatch):
-        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    def test_reports_claude_missing(self, client, monkeypatch):
+        monkeypatch.setattr(main, "find_claude", lambda: None)
         resp = client.get("/health")
         data = resp.json()
-        assert data["checks"]["anthropic_api_key"] == "missing"
+        assert data["checks"]["claude_cli"] == "missing"
         assert data["status"] == "degraded"
 
     def test_includes_data_directory_check(self, client):
@@ -241,7 +242,7 @@ class TestPostScore:
         assert "rate limit" in resp.json()["detail"].lower()
 
     def test_scores_sessions_with_mocked_api(
-        self, client, mock_anthropic, mock_sessions_dir, monkeypatch
+        self, client, mock_claude, mock_sessions_dir, monkeypatch
     ):
         # Mock _resolve_data_dir to point to our test sessions
         monkeypatch.setattr(
@@ -261,7 +262,7 @@ class TestPostScore:
             "coding_pattern": "conceptual_inquiry",
             "one_line_summary": "Decent session",
         }
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+        mock_claude.return_value = (
             json.dumps(api_response)
         )
 
@@ -272,7 +273,7 @@ class TestPostScore:
         assert data["scores"][conversation_id]["overall_score"] == 55
         assert "aggregate" in data
 
-    def test_uses_cached_scores(self, client, tmp_path, monkeypatch, mock_anthropic):
+    def test_uses_cached_scores(self, client, tmp_path, monkeypatch, mock_claude):
         data_dir = tmp_path / "data"
         data_dir.mkdir(exist_ok=True)
         monkeypatch.setattr(main, "DATA_DIR", data_dir)
@@ -296,9 +297,9 @@ class TestPostScore:
         assert resp.status_code == 200
         assert resp.json()["scores"]["cached-session"]["overall_score"] == 80
         # Should NOT have called the API since score was cached
-        mock_anthropic.messages.create.assert_not_called()
+        mock_claude.assert_not_called()
 
-    def test_invalidates_cache_when_content_hash_changes(self, client, tmp_path, monkeypatch, mock_anthropic):
+    def test_invalidates_cache_when_content_hash_changes(self, client, tmp_path, monkeypatch, mock_claude):
         """Stale cache should be invalidated when conversation grows (content_hash changes)."""
         data_dir = tmp_path / "data"
         data_dir.mkdir(exist_ok=True)
@@ -331,9 +332,9 @@ class TestPostScore:
         resp = client.post("/api/score", json={"session_ids": ["sess-1"]})
         assert resp.status_code == 200
         # Should have called the API since content_hash changed
-        mock_anthropic.messages.create.assert_called()
+        mock_claude.assert_called()
 
-    def test_score_history_scoped_to_project(self, client, tmp_path, monkeypatch, mock_anthropic):
+    def test_score_history_scoped_to_project(self, client, tmp_path, monkeypatch, mock_claude):
         """POST /api/score should scope score_history to the requested project."""
         data_dir = tmp_path / "data"
         data_dir.mkdir(exist_ok=True)
@@ -381,7 +382,7 @@ class TestPostOptimize:
         resp = client.post("/api/optimize", json={})
         assert resp.status_code == 422
 
-    def test_returns_optimized_prompt(self, client, mock_anthropic, monkeypatch):
+    def test_returns_optimized_prompt(self, client, mock_claude, monkeypatch):
         monkeypatch.setattr(main, "_get_or_score_config_behaviors", lambda p: {})
 
         # Call 1: optimizer response
@@ -403,9 +404,9 @@ class TestPostOptimize:
             "one_line_summary": "Improved prompt",
         }
 
-        mock_anthropic.messages.create.side_effect = [
-            make_anthropic_response(json.dumps(optimizer_response)),
-            make_anthropic_response(json.dumps(single_score_response)),
+        mock_claude.side_effect = [
+            (json.dumps(optimizer_response)),
+            (json.dumps(single_score_response)),
         ]
 
         resp = client.post("/api/optimize", json={"prompt": "Write hello world"})
@@ -414,7 +415,7 @@ class TestPostOptimize:
         assert "optimized_prompt" in data
         assert data["optimized_prompt"] == "Improved prompt with context and examples"
 
-    def test_returns_already_good_for_high_score(self, client, mock_anthropic, monkeypatch):
+    def test_returns_already_good_for_high_score(self, client, mock_claude, monkeypatch):
         monkeypatch.setattr(main, "_get_or_score_config_behaviors", lambda p: {})
 
         # Optimizer returns high score
@@ -426,7 +427,7 @@ class TestPostOptimize:
             "explanation": "Already excellent",
             "one_line_summary": "Great prompt",
         }
-        mock_anthropic.messages.create.return_value = make_anthropic_response(
+        mock_claude.return_value = (
             json.dumps(optimizer_response)
         )
 
@@ -435,7 +436,7 @@ class TestPostOptimize:
         data = resp.json()
         assert data["already_good"] is True
 
-    def test_enforces_min_max_length_for_short_prompts(self, client, mock_anthropic, monkeypatch):
+    def test_enforces_min_max_length_for_short_prompts(self, client, mock_claude, monkeypatch):
         monkeypatch.setattr(main, "_get_or_score_config_behaviors", lambda p: {})
 
         optimizer_response = {
@@ -451,16 +452,16 @@ class TestPostOptimize:
             "overall_score": 18,
             "one_line_summary": "Improved",
         }
-        mock_anthropic.messages.create.side_effect = [
-            make_anthropic_response(json.dumps(optimizer_response)),
-            make_anthropic_response(json.dumps(single_score_response)),
+        mock_claude.side_effect = [
+            (json.dumps(optimizer_response)),
+            (json.dumps(single_score_response)),
         ]
 
         resp = client.post("/api/optimize", json={"prompt": "fix bug"})
         assert resp.status_code == 200
         # Verify the API was called with 200 (min floor), not 21 (7*3)
-        call_args = mock_anthropic.messages.create.call_args_list[0]
-        sent_content = call_args[1]["messages"][0]["content"]
+        call_args = mock_claude.call_args_list[0]
+        sent_content = call_args[0][0]
         assert "200" in sent_content
 
     def test_rate_limiter_applies(self, client):
@@ -524,7 +525,7 @@ class TestBuildConfigBehaviorsContext:
 
 
 class TestGetQuickwins:
-    def test_returns_suggestions(self, client, mock_anthropic):
+    def test_returns_suggestions(self, client, mock_claude):
         suggestions = [
             {
                 "repo": "myrepo",
@@ -566,7 +567,7 @@ class TestGetQuickwins:
                 mock_issues_result,    # gh issue list
             ]
 
-            mock_anthropic.messages.create.return_value = make_anthropic_response(
+            mock_claude.return_value = (
                 json.dumps(suggestions)
             )
 
@@ -577,7 +578,7 @@ class TestGetQuickwins:
             assert len(data["suggestions"]) == 1
             assert data["suggestions"][0]["repo"] == "myrepo"
 
-    def test_with_project_parameter(self, client, mock_anthropic):
+    def test_with_project_parameter(self, client, mock_claude):
         suggestions = [{"repo": "myrepo", "task": "test", "prompt": "test", "estimated_minutes": 15, "category": "testing", "fluency_behaviors_modeled": []}]
 
         with patch("main.subprocess") as mock_subprocess:
@@ -610,7 +611,7 @@ class TestGetQuickwins:
                 mock_issues,        # gh issue list
             ]
 
-            mock_anthropic.messages.create.return_value = make_anthropic_response(
+            mock_claude.return_value = (
                 json.dumps(suggestions)
             )
 
@@ -619,10 +620,10 @@ class TestGetQuickwins:
             data = resp.json()
             assert "suggestions" in data
 
-    def test_returns_empty_on_error(self, client, mock_anthropic):
+    def test_returns_empty_on_error(self, client, mock_claude):
         with patch("main.subprocess") as mock_subprocess:
             mock_subprocess.run.side_effect = Exception("gh not found")
-            mock_anthropic.messages.create.side_effect = Exception("API error")
+            mock_claude.side_effect = Exception("API error")
 
             resp = client.get("/api/quickwins")
             assert resp.status_code == 200

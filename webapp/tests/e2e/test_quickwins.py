@@ -1,6 +1,6 @@
 """E2E item 8: Quick Wins — click Generate, results section renders.
 
-The endpoint depends on `gh` CLI auth and a real Anthropic key; in CI both
+The endpoint depends on `gh` CLI auth and a real Claude login; in CI both
 are unreliable, so the backend returns `{"suggestions": [], "error": ...}`
 and the frontend renders the no-suggestions empty-state. We assert the
 graceful degradation.

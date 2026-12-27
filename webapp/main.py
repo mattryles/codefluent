@@ -18,7 +18,7 @@ import json
 import re
 from config import get_config, get_display_config
 import subprocess
-from anthropic import Anthropic
+from claude_cli import ask_claude, find_claude
 from extract_prompts import get_all_sessions
 from conversations import get_all_conversations
 from task_classification import TASK_TYPES
@@ -76,8 +76,6 @@ async def add_security_headers(request: Request, call_next):
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
 
-
-client = Anthropic()
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
@@ -277,16 +275,6 @@ def with_retry(fn, context: str, max_attempts: int = get_config("retry.maxAttemp
     raise last_error
 
 
-def extract_text_from_response(response) -> str:
-    """Safely extract text from an Anthropic API response."""
-    if not response.content:
-        raise ValueError("API returned empty response content")
-    first = response.content[0]
-    if first.type != "text":
-        raise ValueError(f"API returned unexpected content type: {first.type}")
-    return first.text.strip()
-
-
 @app.get("/")
 async def root():
     return FileResponse("static/index.html")
@@ -329,15 +317,14 @@ async def health():
     """Health check endpoint for monitoring."""
     checks = {}
 
-    # Check Anthropic API key is configured
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-    checks["anthropic_api_key"] = "configured" if api_key else "missing"
+    # Check Claude Code is installed (its login is only tested by a real call)
+    checks["claude_cli"] = "found" if find_claude() else "missing"
 
     # Check default data directory is accessible
     default_data_dir = Path.home() / ".claude" / "projects"
     checks["data_directory"] = "accessible" if default_data_dir.is_dir() else "not_found"
 
-    status = "ok" if checks["anthropic_api_key"] == "configured" else "degraded"
+    status = "ok" if checks["claude_cli"] == "found" else "degraded"
 
     return {
         "status": status,
@@ -800,7 +787,7 @@ async def get_scores(project: str = Query(default=None, max_length=500)):
 
 @app.post("/api/score")
 async def score_conversations_endpoint(request: ScoreRequest):
-    """Score conversations for AI fluency using Anthropic API."""
+    """Score conversations for AI fluency using Claude Code."""
     _check_rate_limit()
     conversation_ids = request.resolved_ids
     force = request.force_rescore
@@ -856,16 +843,10 @@ async def score_conversations_endpoint(request: ScoreRequest):
         })
 
         try:
-            response = with_retry(
-                lambda: client.messages.create(
-                    model=get_config("scoring.model"),
-                    max_tokens=get_config("scoring.maxTokens"),
-                    temperature=0,
-                    messages=[{"role": "user", "content": prompt}],
-                ),
+            text = with_retry(
+                lambda: ask_claude(prompt, model=get_config("scoring.model")),
                 context=f"scoring session {sid}",
             )
-            text = extract_text_from_response(response)
             if text.startswith("```"):
                 text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
             score = validate_score_result(
@@ -1124,16 +1105,10 @@ async def optimize_prompt(request: OptimizeRequest):
         "MAX_LENGTH": str(max_length),
         "CONFIG_BEHAVIORS": _build_config_behaviors_context(config_behaviors),
     })
-    response = with_retry(
-        lambda: client.messages.create(
-            model=get_config("optimizer.model"),
-            max_tokens=get_config("optimizer.maxTokens"),
-            temperature=0,
-            messages=[{"role": "user", "content": prompt}],
-        ),
+    text = with_retry(
+        lambda: ask_claude(prompt, model=get_config("optimizer.model")),
         context="optimizing prompt",
     )
-    text = extract_text_from_response(response)
     if text.startswith("```"):
         text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
     optimizer_result = validate_optimizer_result(json.loads(text))
@@ -1160,16 +1135,10 @@ async def optimize_prompt(request: OptimizeRequest):
     single_prompt = _fill_template(SINGLE_SCORING_PROMPT_TEMPLATE, {
         "PROMPT": optimizer_result["optimized_prompt"],
     })
-    single_response = with_retry(
-        lambda: client.messages.create(
-            model=get_config("scoring.model"),
-            max_tokens=get_config("scoring.maxTokens"),
-            temperature=0,
-            messages=[{"role": "user", "content": single_prompt}],
-        ),
+    single_text = with_retry(
+        lambda: ask_claude(single_prompt, model=get_config("scoring.model")),
         context="scoring optimized prompt",
     )
-    single_text = extract_text_from_response(single_response)
     if single_text.startswith("```"):
         single_text = single_text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
     single_score = validate_single_score_result(json.loads(single_text))
@@ -1272,16 +1241,10 @@ async def generate_hook_config(request: ConfigAdvisorRequest):
     })
 
     try:
-        response = with_retry(
-            lambda: client.messages.create(
-                model=get_config("optimizer.model"),
-                max_tokens=get_config("optimizer.maxTokens"),
-                temperature=0,
-                messages=[{"role": "user", "content": prompt}],
-            ),
+        text = with_retry(
+            lambda: ask_claude(prompt, model=get_config("optimizer.model")),
             context="generating hook config",
         )
-        text = extract_text_from_response(response)
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
 
@@ -1410,16 +1373,10 @@ def score_claude_md(content: str) -> dict:
     """Score a CLAUDE.md file for fluency behaviors."""
     truncated = content[:get_config("scoring.configTruncationChars")]
     prompt = _fill_template(CONFIG_SCORING_PROMPT_TEMPLATE, {"CONTENT": truncated})
-    response = with_retry(
-        lambda: client.messages.create(
-            model=get_config("scoring.model"),
-            max_tokens=get_config("scoring.maxTokens"),
-            temperature=0,
-            messages=[{"role": "user", "content": prompt}],
-        ),
+    text = with_retry(
+        lambda: ask_claude(prompt, model=get_config("scoring.model")),
         context="scoring CLAUDE.md config",
     )
-    text = extract_text_from_response(response)
     if text.startswith("```"):
         text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
     return validate_config_score_result(json.loads(text))
@@ -1720,15 +1677,10 @@ async def get_quickwins(project: str = Query(default="", max_length=500)):
                     break
 
         prompt = QUICKWINS_PROMPT.format(repos=json.dumps(repos_list, indent=2), issues=issues, claude_md_section=claude_md_section)
-        response = with_retry(
-            lambda: client.messages.create(
-                model=get_config("quickwins.model"),
-                max_tokens=get_config("quickwins.maxTokens"),
-                messages=[{"role": "user", "content": prompt}],
-            ),
+        text = with_retry(
+            lambda: ask_claude(prompt, model=get_config("quickwins.model")),
             context="generating quick wins",
         )
-        text = extract_text_from_response(response)
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
         return {"suggestions": json.loads(text)}
